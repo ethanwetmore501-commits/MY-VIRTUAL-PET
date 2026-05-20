@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Virtual Pet</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #111;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            image-rendering: pixelated;
+        }
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+            border: 4px solid #fff;
+            background: #222;
+        }
+        canvas {
+            display: block;
+            background: #2b2b2b;
+        }
+        /* Hidden input element used to handle custom styled buttons inside the canvas */
+        .hidden-clicker {
+            position: absolute;
+            opacity: 0;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="petGame" width="800" height="500"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById('petGame');
+const ctx = canvas.getContext('2d');
+
+// Prevent anti-aliasing for that crisp retro pixel look
+ctx.imageSmoothingEnabled = false;
+
+// Game State Management
+let gameState = 'CHOOSE_PET'; // CHOOSE_PET, PLAYING
+let petType = ''; // 'dachshund' or 'golden'
+let money = 100;
+
+// Pet Stats
+let hunger = 50;
+let energy = 50;
+let happiness = 50;
+
+// Inventory Quantities
+let inventory = {
+    food: 0,
+    bed: 0,
+    toys: 0
+};
+
+// Item Prices
+const prices = {
+    food: 10,
+    bed: 40,
+    toys: 15
+};
+
+// Animation Frame Counters
+let frame = 0;
+let petAction = 'idle'; // idle, eating, sleeping, playing
+let actionTimer = 0;
+
+// Mini-game state (Working)
+let miniGameActive = false;
+let promptWord = '';
+let currentInput = '';
+const workWords = ['WORK', 'JOB', 'CASH', 'COIN', 'BARK', 'BONE', 'PLAY', 'PETS', 'FEED', 'WALK', 'CARE'];
+
+// Setup initial state
+function init() {
+    canvas.addEventListener('click', handleCanvasClick);
+    window.addEventListener('keydown', handleKeyDown);
+    setInterval(updateStatsOverTime, 4000); // Stats decay over time
+    requestAnimationFrame(gameLoop);
+}
+
+function updateStatsOverTime() {
+    if (gameState !== 'PLAYING') return;
+    
+    // Decay stats slowly if pet isn't busy sleeping/eating
+    if (petAction !== 'sleeping') energy = Math.max(0, energy - 2);
+    if (petAction !== 'eating') hunger = Math.max(0, hunger - 3);
+    happiness = Math.max(0, happiness - 1);
+}
+
+function handleCanvasClick(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    if (gameState === 'CHOOSE_PET') {
+        // Dachshund Choice Button
+        if (x >= 150 && x <= 350 && y >= 300 && y <= 360) {
+            petType = 'dachshund';
+            gameState = 'PLAYING';
+        }
+        // Golden Retriever Choice Button
+        if (x >= 450 && x <= 650 && y >= 300 && y <= 360) {
+            petType = 'golden';
+            gameState = 'PLAYING';
+        }
+    } 
+    else if (gameState === 'PLAYING') {
+        // --- RIGHT SIDE: PET STORE BUY BUTTONS ---
+        // Buy Food ($10)
+        if (x >= 540 && x <= 760 && y >= 110 && y <= 145) {
+            if (money >= prices.food) { money -= prices.food; inventory.food++; }
+        }
+        // Buy Bed ($40)
+        if (x >= 540 && x <= 760 && y >= 200 && y <= 235) {
+            if (money >= prices.bed) { money -= prices.bed; inventory.bed++; }
+        }
+        // Buy Toys ($15)
+        if (x >= 540 && x <= 760 && y >= 290 && y <= 325) {
+            if (money >= prices.toys) { money -= prices.toys; inventory.toys++; }
+        }
+
+        // --- LEFT SIDE: ACTIONS / MAKE MONEY ---
+        // Work Button (Left Center Upper)
+        if (x >= 40 && x <= 260 && y >= 110 && y <= 150) {
+            if (!miniGameActive && petAction === 'idle') {
+                miniGameActive = true;
+                generateNewWord();
+            }
+        }
+        // Use Food Button
+        if (x >= 40 && x <= 260 && y >= 240 && y <= 280) {
+            if (inventory.food > 0 && petAction === 'idle') {
+                inventory.food--;
+                petAction = 'eating';
+                actionTimer = 90; // length of animation frames
+            }
+        }
+        // Use Bed Button
+        if (x >= 40 && x <= 260 && y >= 310 && y <= 350) {
+            if (inventory.bed > 0 && petAction === 'idle') {
+                petAction = 'sleeping';
+                actionTimer = 150;
+            }
+        }
+        // Use Toy Button
+        if (x >= 40 && x <= 260 && y >= 380 && y <= 420) {
+            if (inventory.toys > 0 && petAction === 'idle') {
+                inventory.toys--;
+                petAction = 'playing';
+                actionTimer = 90;
+            }
+        }
+    }
+}
+
+function handleKeyDown(e) {
+    if (!miniGameActive) return;
+    
+    if (e.key === 'Backspace') {
+        currentInput = currentInput.slice(0, -1);
+    } else if (e.key.length === 1 && e.key.match(/[a-z]/i)) {
+        currentInput += e.key.toUpperCase();
+        
+        // Check if word matched successfully
+        if (currentInput === promptWord) {
+            money += 15; // Earn wages
+            currentInput = '';
+            miniGameActive = false; // Exit work mode session
+        }
+    }
+}
+
+function generateNewWord() {
+    promptWord = workWords[Math.floor(Math.random() * workWords.length)];
+    currentInput = '';
+}
+
+// Custom Pixel Graphics Renderer Functions
+function drawPixelDog(ctx, type, action, x, y, frame) {
+    ctx.save();
+    
+    // Bounce effect for retro idle loop
+    let bounce = (Math.floor(frame / 15) % 2) * 2;
+    
+    if (action === 'sleeping') {
+        // Draw Zzz particles
+        ctx.fillStyle = '#55ffff';
+        ctx.font = '12px "Courier New"';
+        if (Math.floor(frame / 20) % 2 === 0) ctx.fillText("Zzz", x + 20, y - 20);
+        bounce = 0;
+    }
+
+    if (type === 'dachshund') {
+        // Color: Dark brown (#5a3825) and light tan (#c68a4c)
+        ctx.fillStyle = '#5a3825';
+        
+        if (action === 'sleeping') {
+            // Curled up sleeping body
+            ctx.fillRect(x - 20, y + 15, 55, 15);
+            ctx.fillRect(x + 15, y + 5, 15, 15);
+            ctx.fillStyle = '#c68a4c';
+            ctx.fillRect(x + 20, y + 10, 4, 4); // snout
+        } else {
+            // Long body
+            ctx.fillRect(x - 30, y + 5 - bounce, 50, 16); 
+            // Legs
+            ctx.fillStyle = '#c68a4c';
+            let legOffset = (action === 'playing') ? (Math.floor(frame / 8) % 2) * 3 : 0;
+            ctx.fillRect(x - 25, y + 21 - legOffset, 6, 8);
+            ctx.fillRect(x + 10, y + 21 + legOffset, 6, 8);
+            // Head
+            ctx.fillStyle = '#5a3825';
+            ctx.fillRect(x + 15, y - 10 - bounce, 18, 18);
+            // Long Snout
+            ctx.fillStyle = '#c68a4c';
+            ctx.fillRect(x + 33, y - 4 - bounce, 12, 8);
+            // Long Droopy Ear
+            ctx.fillStyle = '#3a2010';
+            ctx.fillRect(x + 13, y - 6 - bounce, 6, 16);
+        }
+    } 
+    else if (type === 'golden') {
+        // Color: Golden Yellow (#f3bc5a)
+        ctx.fillStyle = '#f3bc5a';
+        
+        if (action === 'sleeping') {
+            ctx.fillRect(x - 20, y + 10, 50, 20);
+            ctx.fillRect(x + 10, y, 16, 16);
+            ctx.fillStyle = '#df9c2c';
+            ctx.fillRect(x + 14, y + 4, 6, 10); // Ear
+        } else {
+            // Square stocky body
+            ctx.fillRect(x - 25, y - bounce, 45, 22);
+            // Legs
+            ctx.fillStyle = '#df9c2c';
+            let legOffset = (action === 'playing') ? (Math.floor(frame / 8) % 2) * 4 : 0;
+            ctx.fillRect(x - 20, y + 22 - legOffset, 8, 10);
+            ctx.fillRect(x + 10, y + 22 + legOffset, 8, 10);
+            // Fluffy Tail
+            ctx.fillStyle = '#f3bc5a';
+            ctx.fillRect(x - 35, y - 5 + (bounce), 12, 8);
+            // Head
+            ctx.fillRect(x + 15, y - 15 - bounce, 20, 20);
+            ctx.fillStyle = '#df9c2c';
+            ctx.fillRect(x + 13, y - 13 - bounce, 6, 10); // Floppy ear
+            // Muzzle
+            ctx.fillStyle = '#f3bc5a';
+            ctx.fillRect(x + 35, y - 5 - bounce, 8, 8);
+        }
+    }
+
+    // Draw interaction accessories dynamically based on running states
+    if (action === 'eating') {
+        ctx.fillStyle = '#ff5555'; // Red bowl
+        ctx.fillRect(x + 45, y + 16, 16, 10);
+        ctx.fillStyle = '#ffaa00'; // kibble contents
+        ctx.fillRect(x + 48, y + 13, 10, 3);
+    } else if (action === 'playing') {
+        ctx.fillStyle = '#55ff55'; // Neon toy ball bouncing
+        ctx.beginPath();
+        ctx.arc(x + 55, y + 10 + Math.sin(frame * 0.2) * 10, 6, 0, Math.PI * 2);
+        ctx.fill();
+    } else if (action === 'sleeping') {
+        ctx.fillStyle = '#3a55b3'; // Blue pixel bed underneath pet
+        ctx.fillRect(x - 30, y + 26, 75, 8);
+    }
+
+    ctx.restore();
+}
+
+function drawPixelButton(text, x, y, w, h, baseColor, hoverColor) {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = baseColor;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    
+    // Inset edge border line for simulated 8-bit relief
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y + h - 2);
+    ctx.lineTo(x + w - 2, y + h - 2);
+    ctx.lineTo(x + w - 2, y + 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + (w / 2), y + (h / 2));
+}
+
+function drawPixelBar(label, val, x, y, maxVal = 100) {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '12px "Courier New"';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${label}:`, x, y + 8);
+
+    // Bar Container
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 65, y, 100, 12);
+
+    // Fill logic
+    let fillW = (val / maxVal) * 96;
+    ctx.fillStyle = val > 30 ? '#00ffcc' : '#ff5555';
+    ctx.fillRect(x + 67, y + 2, fillW, 8);
+}
+
+// Main Game Loop Engine Handles Updates & Frame Redraw loops
+function gameLoop() {
+    frame++;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (gameState === 'CHOOSE_PET') {
+        // --- SCREEN 1: ADOPTION MENU ---
+        ctx.fillStyle = '#222';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Header Title
+        ctx.fillStyle = '#00ffcc';
+        ctx.font = 'bold 28px "Courier New"';
+        ctx.textAlign = 'center';
+        ctx.fillText("RETRO VIRTUAL PET", 400, 80);
+        
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '16px "Courier New"';
+        ctx.fillText("CHOOSE YOUR COMPANION TO START ENGINES", 400, 130);
+
+        // Showcases
+        drawPixelDog(ctx, 'dachshund', 'idle', 230, 230, frame);
+        drawPixelButton("CHOOSE DACHSHUND", 150, 300, 200, 60, '#5a3825');
+
+        drawPixelDog(ctx, 'golden', 'idle', 530, 230, frame);
+        drawPixelButton("CHOOSE GOLDEN", 450, 300, 200, 60, '#df9c2c');
+    } 
+    else if (gameState === 'PLAYING') {
+        // --- SCREEN 2: MAIN WORKPLACE HUB & HOUSING ---
+        
+        // Split line separations (Layout divides center into 3 panels left/middle/right)
+        ctx.strokeStyle = '#444';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(290, 0); ctx.lineTo(290, 500); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(510, 0); ctx.lineTo(510, 500); ctx.stroke();
+
+        // TOP HEAD HUD: BANK ACCOUNT DISPLAY
+        ctx.fillStyle = '#ffff55';
+        ctx.font = 'bold 18px "Courier New"';
+        ctx.textAlign = 'center';
+        ctx.fillText(`BANK BAL: $${money}`, 400, 35);
+
+        // Process Action Animations countdown timers
+        if (petAction !== 'idle') {
+            actionTimer--;
+            if (actionTimer <= 0) {
+                // Apply benefits when actions finish executing safely
+                if (petAction === 'eating') hunger = Math.min(100, hunger + 40);
+                if (petAction === 'sleeping') energy = Math.min(100, energy + 50);
+                if (petAction === 'playing') happiness = Math.min(100, happiness + 45);
+                petAction = 'idle';
+            }
+        }
+
+        // --- CENTER COLUMN: THE WORLD ENVIRONMENT & PET DRAWING ---
+        drawPixelDog(ctx, petType, petAction, 400, 240, frame);
+        
+        // Render Active HUD Status Display Bars underneath pet box habitat frame
+        drawPixelBar("HUNGER", hunger, 320, 350);
+        drawPixelBar("ENERGY", energy, 320, 380);
+        drawPixelBar("HAPPY", happiness, 320, 410);
+
+        // Current status print text string output layout
+        ctx.fillStyle = '#aaa';
+        ctx.font = '12px "Courier New"';
+        ctx.textAlign = 'center';
+        let currentStatusText = `Status: ${petAction.toUpperCase()}`;
+        if (miniGameActive) currentStatusText = "Status: WAITING ON OWNER";
+        ctx.fillText(currentStatusText, 400, 460);
+
+        // --- LEFT COLUMN: WORK AND INVENTORY ACTIONS ---
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 16px "Courier New"';
+        ctx.textAlign = 'left';
+        ctx.fillText("EARN INCOME", 40, 40);
+
+        drawPixelButton("GO TO WORK (+$15)", 40, 110, 220, 40, '#3a55b3');
+
+        // Typing mini game interactive window setup context frame
+        if (miniGameActive) {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(40, 160, 220, 55);
+            ctx.strokeStyle = '#ffbb00';
+            ctx.strokeRect(40, 160, 220, 55);
+
+            ctx.fillStyle = '#ffbb00';
+            ctx.font = '12px "Courier New"';
+            ctx.fillText("TYPE THIS WORD:", 50, 178);
+            
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 14px "Courier New"';
+            ctx.fillText(promptWord, 50, 202);
+
+            // User input string feedback trace path tracking setup
+            ctx.fillStyle = '#00ffcc';
+            ctx.fillText(currentInput, 150, 202);
+        } else {
+            ctx.fillStyle = '#666';
+            ctx.font = '11px "Courier New"';
+            ctx.fillText("Click Work, then type word", 40, 175);
+            ctx.fillText("on keyboard to earn money.", 40, 192);
+        }
+
+        // Inventory Action Trigger Panels Setup Block
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 16px "Courier New"';
+        ctx.fillText("USE ITEMS", 40, 230);
+
+        drawPixelButton(`FEED PET (Food x${inventory.food})`, 40, 240, 220, 40, '#c68a4c');
+        drawPixelButton(`PUT TO BED (Bed x${inventory.bed})`, 40, 310, 220, 40, '#c68a4c');
+        drawPixelButton(`GIVE TOY (Toy x${inventory.toys})`, 40, 380, 220, 40, '#c68a4c');
+
+        // --- RIGHT COLUMN: MARKETPLACE PET STORE ---
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 16px "Courier New"';
+        ctx.fillText("PET SUPPLY STORE", 540, 40);
+
+        // Store Shelves Selection Items Buttons layout maps
+        ctx.fillStyle = '#aaa';
+        ctx.font = '12px "Courier New"';
+        ctx.fillText(`Premium Kibble`, 540, 95);
+        drawPixelButton(`BUY FOOD ($${prices.food})`, 540, 110, 220, 35, '#2c9e4b');
+
+        ctx.fillText(`Comfy Pillow Bed`, 540, 185);
+        drawPixelButton(`BUY BED ($${prices.bed})`, 540, 200, 220, 35, '#2c9e4b');
+
+        ctx.fillText(`Rubber Chewing Bone`, 540, 275);
+        drawPixelButton(`BUY TOYS ($${prices.toys})`, 540, 290, 220, 35, '#2c9e4b');
+
+        // Store Tip Reminders helper layout window space area base box
+        ctx.fillStyle = '#444';
+        ctx.fillRect(540, 355, 220, 110);
+        ctx.fillStyle = '#fff';
+        ctx.font = '11px "Courier New"';
+        ctx.fillText("SHOP MANUAL:", 550, 375);
+        ctx.fillStyle = '#aaa';
+        ctx.fillText("- Beds are reusable.", 550, 400);
+        ctx.fillText("- Food & Toys are single", 550, 420);
+        ctx.fillText("  use consumable items.", 550, 440);
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+// Kickstart execution initialization procedures
+init();
+</script>
+
+</body>
+</html>
